@@ -269,9 +269,22 @@ export class GameEngine {
       optimalLean,
     })
 
-    if (this.player.state.lap > this.track.getLaps()) {
+    if (this.shouldFinishRace()) {
       this.finishRace()
     }
+  }
+
+  private shouldFinishRace(): boolean {
+    const totalLaps = this.track.getLaps()
+    const allRacers = [this.player, ...this.opponents]
+    
+    const finishedRacers = allRacers.filter(r => r.state.lap > totalLaps)
+    
+    if (this.player.state.lap > totalLaps) {
+      return true
+    }
+    
+    return finishedRacers.length >= allRacers.length
   }
 
   private calculateRank(): number {
@@ -337,7 +350,7 @@ export class GameEngine {
 
     this.renderer.clear(background)
 
-    this.camera.applyTransform(this.renderer['ctx'], this.canvas.width, this.canvas.height)
+    this.renderer.applyCameraTransform(this.camera, this.canvas.width, this.canvas.height)
 
     this.renderer.renderTrack(this.track, this.camera, this.player.state.distanceAlongTrack, background)
 
@@ -352,7 +365,7 @@ export class GameEngine {
 
     this.renderer.renderParticles(this.particleSystem)
 
-    this.camera.resetTransform(this.renderer['ctx'])
+    this.renderer.resetCameraTransform(this.camera)
 
     this.renderer.renderSpeedLines(this.player.state.speed, this.camera)
     this.renderer.renderVignette(this.player.state.speed)

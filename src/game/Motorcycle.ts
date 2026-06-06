@@ -139,7 +139,7 @@ export class Motorcycle {
 
     const turnRadius = Physics.calculateTurnRadius(this.state.leanAngle)
     let turnRate = 0
-    if (isFinite(turnRadius) && turnRadius > 0) {
+    if (Physics.isFinite(turnRadius) && turnRadius > 0) {
       turnRate = (speedPixels / turnRadius) * Math.sign(this.state.leanAngle)
     }
 

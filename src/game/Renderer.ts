@@ -1,4 +1,4 @@
-import type { CameraState, MotorcycleState, TrackData } from '@/data/constants'
+import type { MotorcycleState, TrackData } from '@/data/constants'
 import { GAME_CONSTANTS } from '@/data/constants'
 import { Physics } from './Physics'
 import type { Track } from './Track'
@@ -21,6 +21,42 @@ export class Renderer {
     this.offscreenCanvas.width = this.width
     this.offscreenCanvas.height = this.height
     this.offscreenCtx = this.offscreenCanvas.getContext('2d')!
+
+    this.ensureRoundRect(this.ctx)
+    this.ensureRoundRect(this.offscreenCtx)
+  }
+
+  private ensureRoundRect(ctx: CanvasRenderingContext2D): void {
+    if (typeof (ctx as any).roundRect !== 'function') {
+      ;(ctx as any).roundRect = function (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        r: number | number[]
+      ): void {
+        let radius: number[]
+        if (typeof r === 'number') {
+          radius = [r, r, r, r]
+        } else if (Array.isArray(r)) {
+          radius = r.length === 1 ? [r[0], r[0], r[0], r[0]] : r
+        } else {
+          radius = [0, 0, 0, 0]
+        }
+        const [tl, tr, br, bl] = radius
+        ctx.beginPath()
+        ctx.moveTo(x + tl, y)
+        ctx.lineTo(x + w - tr, y)
+        ctx.quadraticCurveTo(x + w, y, x + w, y + tr)
+        ctx.lineTo(x + w, y + h - br)
+        ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h)
+        ctx.lineTo(x + bl, y + h)
+        ctx.quadraticCurveTo(x, y + h, x, y + h - bl)
+        ctx.lineTo(x, y + tl)
+        ctx.quadraticCurveTo(x, y, x + tl, y)
+        ctx.closePath()
+      }
+    }
   }
 
   resize(width: number, height: number): void {
@@ -285,6 +321,14 @@ export class Renderer {
     }
   }
 
+  applyCameraTransform(camera: Camera, width: number, height: number): void {
+    camera.applyTransform(this.ctx, width, height)
+  }
+
+  resetCameraTransform(camera: Camera): void {
+    camera.resetTransform(this.ctx)
+  }
+
   renderSpeedLines(speed: number, camera: Camera): void {
     if (speed < 150) return
 
@@ -293,7 +337,7 @@ export class Renderer {
     const lineCount = Math.floor(intensity * 30)
 
     ctx.save()
-    camera.resetTransform(ctx)
+    this.resetCameraTransform(camera)
 
     ctx.strokeStyle = `rgba(255,255,255,${intensity * 0.3})`
     ctx.lineWidth = 2

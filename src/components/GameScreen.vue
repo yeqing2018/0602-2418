@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
-import type { GameState, RaceResult } from '@/data/constants'
-import { TRACKS } from '@/data/tracks'
+import type { GameState, RaceResult, TuningSetup, GhostLap } from '@/data/constants'
+import { TRACKS, getTrackById } from '@/data/tracks'
 import { GameEngine } from '@/game/GameEngine'
 import { useInput } from '@/composables/useInput'
 import { useGameState } from '@/composables/useGameState'
+import { usePlayerProfile } from '@/composables/usePlayerProfile'
 import HUD from './HUD.vue'
 import PauseMenu from './PauseMenu.vue'
 import ResultScreen from './ResultScreen.vue'
 
 const props = defineProps<{
   trackId: string
+  motorcycleId?: string
+  tuning?: TuningSetup
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +41,8 @@ const {
   reset,
   formatTime,
 } = useGameState()
+
+const { saveBestTime, saveGhostLap, addExperience, addCredits } = usePlayerProfile()
 
 const handlePause = () => {
   if (gameEngine && gameState.value === 'racing') {
@@ -69,6 +74,20 @@ const handleQuit = () => {
   emit('quit')
 }
 
+const handleFinish = (results: RaceResult[], ghostData?: GhostLap) => {
+  const playerResult = results.find(r => r.isPlayer)
+  if (playerResult) {
+    saveBestTime(props.trackId, playerResult.totalTime, playerResult.bestLap)
+    addExperience(Math.max(0, 500 - playerResult.rank * 50))
+    if (playerResult.rank <= 3) {
+      addCredits(Math.max(0, 10000 - (playerResult.rank - 1) * 3000))
+    }
+    if (ghostData) {
+      saveGhostLap(ghostData)
+    }
+  }
+}
+
 const handleKeyDown = (e: KeyboardEvent) => {
   if (e.code === 'Escape') {
     e.preventDefault()
@@ -83,7 +102,7 @@ const handleKeyDown = (e: KeyboardEvent) => {
 const initGame = () => {
   if (!canvasRef.value) return
 
-  const trackData = TRACKS.find(t => t.id === props.trackId)
+  const trackData = getTrackById(props.trackId) || TRACKS[0]
   if (!trackData) return
 
   const canvas = canvasRef.value
@@ -93,11 +112,19 @@ const initGame = () => {
     canvas.height = container.clientHeight
   }
 
-  gameEngine = new GameEngine(canvas, trackData)
+  gameEngine = new GameEngine(
+    canvas,
+    trackData,
+    props.motorcycleId,
+    props.tuning
+  )
   gameEngine.setCallbacks(
     (state: GameState) => setGameState(state),
     (data: any) => updateState(data),
-    (results: RaceResult[]) => setResults(results)
+    (results: RaceResult[], ghostData?: GhostLap) => {
+      setResults(results)
+      handleFinish(results, ghostData)
+    }
   )
   gameEngine.startCountdown()
 }

@@ -3,10 +3,22 @@ import { TRACKS } from '@/data/tracks'
 
 const emit = defineEmits<{
   start: [trackId: string]
+  back: []
 }>()
 
 const getDifficultyStars = (difficulty: number) => {
-  return '★'.repeat(difficulty) + '☆'.repeat(3 - difficulty)
+  return '★'.repeat(difficulty) + '☆'.repeat(5 - difficulty)
+}
+
+const getTrackIcon = (theme: string) => {
+  switch (theme) {
+    case 'city-night': return '🌃'
+    case 'mountain': return '🏔️'
+    case 'highway': return '🛣️'
+    case 'street': return '🏙️'
+    case 'motogp': return '🏁'
+    default: return '🏍️'
+  }
 }
 </script>
 
@@ -56,7 +68,7 @@ const getDifficultyStars = (difficulty: number) => {
           >
             <div class="absolute inset-0 flex items-center justify-center">
               <div class="text-6xl">
-                {{ track.theme === 'city' ? '🏙️' : '⛰️' }}
+                {{ getTrackIcon(track.theme) }}
               </div>
             </div>
             <div
@@ -122,8 +134,16 @@ const getDifficultyStars = (difficulty: number) => {
       </div>
     </div>
 
-    <div class="relative z-10 mt-8 text-gray-500 text-sm font-body">
-      按 <kbd class="px-2 py-1 bg-track-gray rounded text-white font-mono text-xs border border-white/20">ESC</kbd> 暂停游戏
+    <div class="relative z-10 mt-8 flex gap-4 items-center">
+      <button
+        class="glass-panel px-6 py-2 hover:bg-white/10 transition-colors"
+        @click="emit('back')"
+      >
+        <span class="text-white font-body">← 返回主菜单</span>
+      </button>
+      <span class="text-gray-500 text-sm font-body">
+        按 <kbd class="px-2 py-1 bg-track-gray rounded text-white font-mono text-xs border border-white/20">ESC</kbd> 暂停游戏
+      </span>
     </div>
   </div>
 </template>

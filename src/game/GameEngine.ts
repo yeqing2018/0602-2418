@@ -1,6 +1,16 @@
-import type { GameState, InputState, MotorcycleState, RaceResult, TrackData } from '@/data/constants'
+import type {
+  GameState,
+  InputState,
+  MotorcycleState,
+  RaceResult,
+  TrackData,
+  AIOpponentProfile,
+  TuningSetup,
+  GhostLap,
+} from '@/data/constants'
 import { GAME_CONSTANTS } from '@/data/constants'
-import { AI_COLORS, AI_NAMES, PLAYER_COLOR } from '@/data/tracks'
+import { MOTORCYCLES, getMotorcycleById, DEFAULT_TUNING } from '@/data/motorcycles'
+import { AI_OPPONENTS, PLAYER_COLOR } from '@/data/tracks'
 import { AIController } from './AIController'
 import { Camera } from './Camera'
 import { Motorcycle } from './Motorcycle'
@@ -8,13 +18,23 @@ import { ParticleSystem } from './ParticleSystem'
 import { Renderer } from './Renderer'
 import { Track } from './Track'
 
+interface GhostPosition {
+  x: number
+  y: number
+  angle: number
+  leanAngle: number
+  timestamp: number
+}
+
 export class GameEngine {
   private canvas: HTMLCanvasElement
   private track: Track
+  private trackId: string
   private renderer: Renderer
   private camera: Camera
   private particleSystem: ParticleSystem
   private player: Motorcycle
+  private playerMotorcycleId: string
   private opponents: Motorcycle[] = []
   private aiControllers: AIController[] = []
   private gameState: GameState = 'menu'
@@ -32,9 +52,19 @@ export class GameEngine {
   private animationFrameId: number | null = null
   private fps = 60
 
+  private ghostPositions: GhostPosition[] = []
+  private lastGhostSampleTime = 0
+  private static readonly GHOST_SAMPLE_INTERVAL = 0.5
+
   private onStateChange?: (state: GameState) => void
   private onUpdate?: (data: {
-    player: MotorcycleState
+    player: MotorcycleState & {
+      rpm: number
+      gear: number
+      wheelieAngle: number
+      isSliding: boolean
+      isSpinning: boolean
+    }
     opponents: MotorcycleState[]
     totalTime: number
     totalPenalty: number
@@ -43,40 +73,56 @@ export class GameEngine {
     rank: number
     optimalLean: number
   }) => void
-  private onFinish?: (results: RaceResult[]) => void
+  private onFinish?: (results: RaceResult[], ghostData?: GhostLap) => void
 
-  constructor(canvas: HTMLCanvasElement, trackData: TrackData) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    trackData: TrackData,
+    motorcycleId: string = 'sport-r1',
+    tuning: TuningSetup = DEFAULT_TUNING
+  ) {
     this.canvas = canvas
     this.track = new Track(trackData)
+    this.trackId = trackData.id
     this.renderer = new Renderer(canvas)
     this.camera = new Camera()
     this.particleSystem = new ParticleSystem()
+
+    const motorcycleSpec = getMotorcycleById(motorcycleId) || MOTORCYCLES[0]
+    this.playerMotorcycleId = motorcycleSpec.id
 
     const startPos = this.track.getStartPosition()
     this.player = new Motorcycle(
       startPos.x,
       startPos.y - 30,
       startPos.angle,
-      PLAYER_COLOR,
+      motorcycleSpec.color,
       '玩家',
       true,
-      this.track
+      this.track,
+      motorcycleSpec.id,
+      tuning
     )
 
-    for (let i = 0; i < GAME_CONSTANTS.AI_OPPONENT_COUNT; i++) {
+    const shuffledOpponents = [...AI_OPPONENTS].sort(() => Math.random() - 0.5)
+    const selectedOpponents: AIOpponentProfile[] = shuffledOpponents.slice(0, GAME_CONSTANTS.AI_OPPONENT_COUNT)
+
+    for (let i = 0; i < selectedOpponents.length; i++) {
+      const profile = selectedOpponents[i]
+      const opponentMotorcycle = MOTORCYCLES[Math.floor(Math.random() * MOTORCYCLES.length)]
       const opponent = new Motorcycle(
         startPos.x,
         startPos.y + 30 * (i + 1),
         startPos.angle,
-        AI_COLORS[i % AI_COLORS.length],
-        AI_NAMES[i % AI_NAMES.length],
+        profile.color,
+        profile.name,
         false,
-        this.track
+        this.track,
+        opponentMotorcycle.id,
+        DEFAULT_TUNING
       )
       this.opponents.push(opponent)
-
-      const skillLevel = 0.7 + Math.random() * 0.2
-      this.aiControllers.push(new AIController(opponent, this.track, skillLevel))
+      this.aiControllers.push(new AIController(opponent, this.track, profile))
     }
 
     this.camera.reset(startPos.x, startPos.y, startPos.angle)
@@ -85,7 +131,7 @@ export class GameEngine {
   setCallbacks(
     onStateChange: (state: GameState) => void,
     onUpdate: (data: any) => void,
-    onFinish: (results: RaceResult[]) => void
+    onFinish: (results: RaceResult[], ghostData?: GhostLap) => void
   ): void {
     this.onStateChange = onStateChange
     this.onUpdate = onUpdate
@@ -101,6 +147,8 @@ export class GameEngine {
     this.countdownTime = GAME_CONSTANTS.COUNTDOWN_TIME
     this.currentTime = 0
     this.totalPenalty = 0
+    this.ghostPositions = []
+    this.lastGhostSampleTime = 0
     this.onStateChange?.('countdown')
     this.startGameLoop()
   }
@@ -155,6 +203,8 @@ export class GameEngine {
     this.countdownTime = GAME_CONSTANTS.COUNTDOWN_TIME
     this.totalPenalty = 0
     this.collisionFlash = 0
+    this.ghostPositions = []
+    this.lastGhostSampleTime = 0
     this.input = {
       accelerate: false,
       brake: false,
@@ -188,6 +238,19 @@ export class GameEngine {
     }
   }
 
+  private sampleGhostPosition(): void {
+    if (this.currentTime - this.lastGhostSampleTime >= GameEngine.GHOST_SAMPLE_INTERVAL) {
+      this.ghostPositions.push({
+        x: this.player.state.x,
+        y: this.player.state.y,
+        angle: this.player.state.angle,
+        leanAngle: this.player.state.leanAngle,
+        timestamp: this.currentTime,
+      })
+      this.lastGhostSampleTime = this.currentTime
+    }
+  }
+
   private update(deltaTime: number): void {
     if (this.gameState === 'countdown') {
       this.countdownTime -= deltaTime
@@ -200,6 +263,7 @@ export class GameEngine {
     if (this.gameState !== 'racing') return
 
     this.currentTime += deltaTime
+    this.sampleGhostPosition()
 
     const playerResult = this.player.update(this.input, deltaTime, this.currentTime)
     this.totalPenalty += playerResult.penalty
@@ -259,7 +323,14 @@ export class GameEngine {
     const optimalLean = this.player.getOptimalLeanAngle()
 
     this.onUpdate?.({
-      player: this.player.state,
+      player: {
+        ...this.player.state,
+        rpm: this.player.state.rpm,
+        gear: this.player.state.gear,
+        wheelieAngle: this.player.state.wheelieAngle,
+        isSliding: this.player.state.isSliding,
+        isSpinning: this.player.state.isSpinning,
+      },
       opponents: this.opponents.map(o => o.state),
       totalTime: this.currentTime,
       totalPenalty: this.totalPenalty,
@@ -277,13 +348,13 @@ export class GameEngine {
   private shouldFinishRace(): boolean {
     const totalLaps = this.track.getLaps()
     const allRacers = [this.player, ...this.opponents]
-    
+
     const finishedRacers = allRacers.filter(r => r.state.lap > totalLaps)
-    
+
     if (this.player.state.lap > totalLaps) {
       return true
     }
-    
+
     return finishedRacers.length >= allRacers.length
   }
 
@@ -296,6 +367,20 @@ export class GameEngine {
       return b.state.distanceAlongTrack - a.state.distanceAlongTrack
     })
     return allRacers.findIndex(r => r.state.isPlayer) + 1
+  }
+
+  private createGhostLap(): GhostLap {
+    const playerTotal = this.currentTime + this.totalPenalty
+    return {
+      id: Math.random().toString(36).substr(2, 9),
+      trackId: this.trackId,
+      motorcycleId: this.playerMotorcycleId,
+      totalTime: playerTotal,
+      bestLap: this.player.state.bestLapTime,
+      positions: this.ghostPositions,
+      timestamp: Date.now(),
+      playerName: this.player.state.name,
+    }
   }
 
   private finishRace(): void {
@@ -312,6 +397,8 @@ export class GameEngine {
       bestLap: this.player.state.bestLapTime,
       lapTimes: [...this.player.state.lapTimes],
       isPlayer: true,
+      motorcycleId: this.playerMotorcycleId,
+      trackId: this.trackId,
     })
 
     for (const opponent of this.opponents) {
@@ -323,9 +410,11 @@ export class GameEngine {
           bestLap: opponent.state.bestLapTime,
           lapTimes: [...opponent.state.lapTimes],
           isPlayer: false,
+          motorcycleId: opponent.state.specId,
+          trackId: this.trackId,
         })
       } else {
-        const estimatedTime = opponent.state.totalTime + 
+        const estimatedTime = opponent.state.totalTime +
           (this.track.getLaps() - opponent.state.lap + 1) * (opponent.state.bestLapTime || 60)
         results.push({
           rank: 0,
@@ -334,6 +423,8 @@ export class GameEngine {
           bestLap: opponent.state.bestLapTime,
           lapTimes: [...opponent.state.lapTimes],
           isPlayer: false,
+          motorcycleId: opponent.state.specId,
+          trackId: this.trackId,
         })
       }
     }
@@ -341,8 +432,133 @@ export class GameEngine {
     results.sort((a, b) => a.totalTime - b.totalTime)
     results.forEach((r, i) => r.rank = i + 1)
 
+    const ghostData = this.createGhostLap()
+
     this.onStateChange?.('finished')
-    this.onFinish?.(results)
+    this.onFinish?.(results, ghostData)
+  }
+
+  private renderMotorcycle(motorcycle: MotorcycleState, isPlayer: boolean): void {
+    const ctx = (this.renderer as any).ctx || (this.renderer as any).offscreenCtx
+    const { x, y, angle, leanAngle, wheelieAngle, stoppieAngle, color, speed, isColliding, isOnTrack, rpm, gear } = motorcycle
+
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(angle)
+
+    const pitchAngle = wheelieAngle - stoppieAngle
+    const pitchRad = pitchAngle * Math.PI / 180
+    ctx.transform(1, Math.tan(pitchRad) * 0.3, 0, 1, 0, 0)
+
+    const leanRad = leanAngle * Math.PI / 180
+    ctx.transform(1, 0, leanRad * 0.5, 1, 0, 0)
+    ctx.scale(1, 1 - Math.abs(leanRad) * 0.3)
+
+    if (isColliding) {
+      ctx.globalAlpha = 0.5 + Math.random() * 0.5
+    }
+
+    const length = GAME_CONSTANTS.MOTORCYCLE_LENGTH
+    const width = GAME_CONSTANTS.MOTORCYCLE_WIDTH
+
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ;(ctx as any).roundRect(-length / 2, -width / 2, length, width, 4)
+    ctx.fill()
+
+    ctx.fillStyle = this.darkenColor(color, 30)
+    ctx.beginPath()
+    ;(ctx as any).roundRect(-length / 2 + 5, -width / 2 + 2, length * 0.4, width - 4, 2)
+    ctx.fill()
+
+    ctx.fillStyle = this.darkenColor(color, 50)
+    ctx.beginPath()
+    ;(ctx as any).roundRect(length / 2 - 15, -width / 2 - 1, 12, width + 2, 2)
+    ctx.fill()
+
+    ctx.fillStyle = '#333333'
+    ctx.beginPath()
+    ctx.arc(-length / 2 + 8, -width / 2 - 3, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(-length / 2 + 8, width / 2 + 3, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(length / 2 - 8, -width / 2 - 3, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(length / 2 - 8, width / 2 + 3, 5, 0, Math.PI * 2)
+    ctx.fill()
+
+    if (isPlayer || speed > 50) {
+      ctx.fillStyle = '#ffffaa'
+      ctx.shadowColor = '#ffff00'
+      ctx.shadowBlur = 10
+      ctx.beginPath()
+      ctx.arc(length / 2 - 2, -3, 3, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(length / 2 - 2, 3, 3, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.shadowBlur = 0
+    }
+
+    if (isPlayer && speed > 100) {
+      const exhaustGradient = ctx.createRadialGradient(-length / 2, 0, 0, -length / 2, 0, 20)
+      exhaustGradient.addColorStop(0, 'rgba(255,150,50,0.8)')
+      exhaustGradient.addColorStop(0.5, 'rgba(255,100,50,0.4)')
+      exhaustGradient.addColorStop(1, 'rgba(255,50,0,0)')
+      ctx.fillStyle = exhaustGradient
+      ctx.beginPath()
+      ctx.ellipse(-length / 2 - 10 - speed * 0.1, 0, 15 + speed * 0.1, 8, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    if (!isOnTrack) {
+      ctx.strokeStyle = '#ff3366'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ;(ctx as any).roundRect(-length / 2 - 2, -width / 2 - 2, length + 4, width + 4, 6)
+      ctx.stroke()
+    }
+
+    if (isPlayer && (rpm !== undefined || gear !== undefined)) {
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.translate(x, y)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)'
+      ctx.font = 'bold 10px monospace'
+      ctx.textAlign = 'center'
+      const rpmText = rpm !== undefined ? `${Math.round(rpm)} RPM` : ''
+      const gearText = gear !== undefined ? `${gear}档` : ''
+      const hudText = [rpmText, gearText].filter(Boolean).join(' | ')
+      if (hudText) {
+        ctx.fillText(hudText, 0, -length / 2 - 10)
+      }
+      ctx.restore()
+    }
+
+    ctx.restore()
+
+    if (isPlayer) {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.fillStyle = color
+      ctx.shadowColor = color
+      ctx.shadowBlur = 15
+      ctx.font = 'bold 12px Orbitron'
+      ctx.textAlign = 'center'
+      ctx.fillText('玩家', 0, -30)
+      ctx.restore()
+    }
+  }
+
+  private darkenColor(color: string, amount: number): string {
+    const hex = color.replace('#', '')
+    const r = Math.max(0, parseInt(hex.substr(0, 2), 16) - amount)
+    const g = Math.max(0, parseInt(hex.substr(2, 2), 16) - amount)
+    const b = Math.max(0, parseInt(hex.substr(4, 2), 16) - amount)
+    return `rgb(${r},${g},${b})`
   }
 
   private render(): void {
@@ -360,7 +576,7 @@ export class GameEngine {
     })
 
     for (const motorcycle of allMotorcycles) {
-      this.renderer.renderMotorcycle(motorcycle.state, motorcycle.state.isPlayer)
+      this.renderMotorcycle(motorcycle.state, motorcycle.state.isPlayer)
     }
 
     this.renderer.renderParticles(this.particleSystem)

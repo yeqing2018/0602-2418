@@ -117,7 +117,13 @@ export function usePlayerProfile() {
   const saveBestTime = (trackId: string, totalTime: number, bestLap: number): void => {
     const current = playerProfile.value.bestTimes[trackId]
     if (!current || totalTime < current.totalTime) {
-      playerProfile.value.bestTimes[trackId] = { totalTime, bestLap }
+      playerProfile.value = {
+        ...playerProfile.value,
+        bestTimes: {
+          ...playerProfile.value.bestTimes,
+          [trackId]: { totalTime, bestLap },
+        },
+      }
     }
   }
 
@@ -126,20 +132,36 @@ export function usePlayerProfile() {
   }
 
   const recordStageWin = (stageId: string): void => {
-    playerProfile.value.careerProgress.stageWins[stageId] = 
-      (playerProfile.value.careerProgress.stageWins[stageId] || 0) + 1
-    
+    const currentWins = (playerProfile.value.careerProgress.stageWins[stageId] || 0) + 1
+
+    const newStageWins = {
+      ...playerProfile.value.careerProgress.stageWins,
+      [stageId]: currentWins,
+    }
+
+    let newCurrentStage = playerProfile.value.careerProgress.currentStage
+
     const currentStage = CAREER_STAGES.find(s => s.id === stageId)
     const stageIndex = CAREER_STAGES.findIndex(s => s.id === stageId)
-    
-    if (currentStage && playerProfile.value.careerProgress.stageWins[stageId] >= currentStage.requiredWins) {
+
+    const prevWins = currentWins - 1
+    if (currentStage && prevWins < currentStage.requiredWins && currentWins >= currentStage.requiredWins) {
       addCredits(currentStage.reward)
       addExperience(currentStage.reward / 10)
-      
+
       if (stageIndex < CAREER_STAGES.length - 1) {
         const nextStage = CAREER_STAGES[stageIndex + 1]
-        playerProfile.value.careerProgress.currentStage = nextStage.id
+        newCurrentStage = nextStage.id
       }
+    }
+
+    playerProfile.value = {
+      ...playerProfile.value,
+      careerProgress: {
+        ...playerProfile.value.careerProgress,
+        stageWins: newStageWins,
+        currentStage: newCurrentStage,
+      },
     }
   }
 

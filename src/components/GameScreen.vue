@@ -14,6 +14,7 @@ const props = defineProps<{
   trackId: string
   motorcycleId?: string
   tuning?: TuningSetup
+  careerStageId?: string
 }>()
 
 const emit = defineEmits<{
@@ -42,7 +43,7 @@ const {
   formatTime,
 } = useGameState()
 
-const { saveBestTime, saveGhostLap, addExperience, addCredits } = usePlayerProfile()
+const { saveBestTime, saveGhostLap, addExperience, addCredits, recordStageWin } = usePlayerProfile()
 
 const handlePause = () => {
   if (gameEngine && gameState.value === 'racing') {
@@ -81,6 +82,9 @@ const handleFinish = (results: RaceResult[], ghostData?: GhostLap) => {
     addExperience(Math.max(0, 500 - playerResult.rank * 50))
     if (playerResult.rank <= 3) {
       addCredits(Math.max(0, 10000 - (playerResult.rank - 1) * 3000))
+    }
+    if (props.careerStageId && playerResult.rank <= 3) {
+      recordStageWin(props.careerStageId)
     }
     if (ghostData) {
       saveGhostLap(ghostData)

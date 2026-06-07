@@ -1,7 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import { usePlayerProfile } from '@/composables/usePlayerProfile'
 import { MOTORCYCLES } from '@/data/motorcycles'
+
+type DecorationLine = {
+  left: string
+  top: string
+  transform: string
+  opacity: number
+  animation: string
+  animationDelay: string
+}
+
+const decorations: DecorationLine[] = Array.from({ length: 20 }, () => ({
+  left: `${Math.random() * 100}%`,
+  top: `${Math.random() * 100}%`,
+  transform: `rotate(${Math.random() * 360}deg)`,
+  opacity: Math.random() * 0.5 + 0.2,
+  animation: `pulse-neon ${2 + Math.random() * 3}s ease-in-out infinite`,
+  animationDelay: `${Math.random() * 2}s`,
+}))
 
 const emit = defineEmits<{
   navigate: [screen: 'quick-race' | 'career' | 'garage' | 'tuning' | 'leaderboard']
@@ -29,19 +47,10 @@ const formatCredits = (credits: number) => {
   <div class="absolute inset-0 bg-midnight flex flex-col items-center justify-center overflow-hidden">
     <div class="absolute inset-0 overflow-hidden opacity-30">
       <div
-        v-for="i in 20"
-        :key="i"
+        v-for="(line, idx) in decorations"
+        :key="idx"
         class="absolute bg-neon-orange"
-        :style="{
-          width: '2px',
-          height: '100px',
-          left: `${Math.random() * 100}%`,
-          top: `${Math.random() * 100}%`,
-          transform: `rotate(${Math.random() * 360}deg)`,
-          opacity: Math.random() * 0.5 + 0.2,
-          animation: `pulse-neon ${2 + Math.random() * 3}s ease-in-out infinite`,
-          animationDelay: `${Math.random() * 2}s`,
-        }"
+        :style="{ width: '2px', height: '100px', ...line }"
       />
     </div>
 

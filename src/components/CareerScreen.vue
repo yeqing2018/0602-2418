@@ -5,6 +5,24 @@ import { CAREER_STAGES, TRACKS } from '@/data/tracks'
 import { MOTORCYCLES } from '@/data/motorcycles'
 import type { CareerStage } from '@/data/constants'
 
+type DecorationLine = {
+  left: string
+  top: string
+  transform: string
+  opacity: number
+  animation: string
+  animationDelay: string
+}
+
+const decorations: DecorationLine[] = Array.from({ length: 15 }, () => ({
+  left: `${Math.random() * 100}%`,
+  top: `${Math.random() * 100}%`,
+  transform: `rotate(${Math.random() * 360}deg)`,
+  opacity: Math.random() * 0.5 + 0.2,
+  animation: `pulse-neon ${2 + Math.random() * 3}s ease-in-out infinite`,
+  animationDelay: `${Math.random() * 2}s`,
+}))
+
 const emit = defineEmits<{
   navigate: [screen: 'menu' | 'garage']
   startRace: [trackId: string, stageId?: string]
@@ -88,18 +106,18 @@ const hasEligibleBike = (stage: CareerStage) => {
   <div class="absolute inset-0 bg-midnight flex flex-col overflow-hidden">
     <div class="absolute inset-0 overflow-hidden opacity-20 pointer-events-none">
       <div
-        v-for="i in 15"
-        :key="i"
+        v-for="(line, idx) in decorations"
+        :key="idx"
         class="absolute bg-neon-orange"
         :style="{
           width: '2px',
           height: '80px',
-          left: `${Math.random() * 100}%`,
-          top: `${Math.random() * 100}%`,
-          transform: `rotate(${Math.random() * 360}deg)`,
-          opacity: Math.random() * 0.5 + 0.2,
-          animation: `pulse-neon ${2 + Math.random() * 3}s ease-in-out infinite`,
-          animationDelay: `${Math.random() * 2}s`,
+          left: line.left,
+          top: line.top,
+          transform: line.transform,
+          opacity: line.opacity,
+          animation: line.animation,
+          animationDelay: line.animationDelay,
         }"
       />
     </div>

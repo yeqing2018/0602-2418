@@ -18,6 +18,7 @@ const currentScreen = ref<Screen>('menu')
 const selectedTrackId = ref<string>('city-night')
 const selectedMotorcycleId = ref<string>(playerProfile.value.currentMotorcycle)
 const selectedTuning = ref<TuningSetup>({ ...playerProfile.value.currentTuning })
+const selectedCareerStageId = ref<string | undefined>(undefined)
 
 const goToScreen = (screen: Screen) => {
   currentScreen.value = screen
@@ -33,13 +34,15 @@ const handleStartRace = (trackId: string) => {
   selectedTrackId.value = trackId
   selectedMotorcycleId.value = playerProfile.value.currentMotorcycle
   selectedTuning.value = { ...playerProfile.value.currentTuning }
+  selectedCareerStageId.value = undefined
   currentScreen.value = 'game'
 }
 
-const handleCareerRace = (trackId: string, _stageId?: string) => {
+const handleCareerRace = (trackId: string, stageId?: string) => {
   selectedTrackId.value = trackId
   selectedMotorcycleId.value = playerProfile.value.currentMotorcycle
   selectedTuning.value = { ...playerProfile.value.currentTuning }
+  selectedCareerStageId.value = stageId
   currentScreen.value = 'game'
 }
 
@@ -88,6 +91,7 @@ const handleQuitToMenu = () => {
       :track-id="selectedTrackId"
       :motorcycle-id="selectedMotorcycleId"
       :tuning="selectedTuning"
+      :career-stage-id="selectedCareerStageId"
       @quit="handleQuitToMenu"
     />
   </div>

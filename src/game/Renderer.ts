@@ -21,41 +21,52 @@ export class Renderer {
     this.offscreenCanvas.width = this.width
     this.offscreenCanvas.height = this.height
     this.offscreenCtx = this.offscreenCanvas.getContext('2d')!
-
-    this.ensureRoundRect(this.ctx)
-    this.ensureRoundRect(this.offscreenCtx)
   }
 
-  private ensureRoundRect(ctx: CanvasRenderingContext2D): void {
-    if (typeof (ctx as any).roundRect !== 'function') {
-      ;(ctx as any).roundRect = function (
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        r: number | number[]
-      ): void {
-        let radius: number[]
-        if (typeof r === 'number') {
-          radius = [r, r, r, r]
-        } else if (Array.isArray(r)) {
-          radius = r.length === 1 ? [r[0], r[0], r[0], r[0]] : r
-        } else {
-          radius = [0, 0, 0, 0]
-        }
-        const [tl, tr, br, bl] = radius
-        ctx.beginPath()
-        ctx.moveTo(x + tl, y)
-        ctx.lineTo(x + w - tr, y)
-        ctx.quadraticCurveTo(x + w, y, x + w, y + tr)
-        ctx.lineTo(x + w, y + h - br)
-        ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h)
-        ctx.lineTo(x + bl, y + h)
-        ctx.quadraticCurveTo(x, y + h, x, y + h - bl)
-        ctx.lineTo(x, y + tl)
-        ctx.quadraticCurveTo(x, y, x + tl, y)
-        ctx.closePath()
+  private static roundRectPath(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number | number[]
+  ): void {
+    let radius: number[]
+    if (typeof r === 'number') {
+      radius = [r, r, r, r]
+    } else if (Array.isArray(r)) {
+      radius = r.length === 1 ? [r[0], r[0], r[0], r[0]] : r
+    } else {
+      radius = [0, 0, 0, 0]
+    }
+    const [tl, tr, br, bl] = radius
+    ctx.moveTo(x + tl, y)
+    ctx.lineTo(x + w - tr, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + tr)
+    ctx.lineTo(x + w, y + h - br)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h)
+    ctx.lineTo(x + bl, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - bl)
+    ctx.lineTo(x, y + tl)
+    ctx.quadraticCurveTo(x, y, x + tl, y)
+  }
+
+  private drawRoundRect(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number | number[]
+  ): void {
+    try {
+      if (typeof (ctx as any).roundRect === 'function') {
+        ;(ctx as any).roundRect(x, y, w, h, r)
+      } else {
+        Renderer.roundRectPath(ctx, x, y, w, h, r)
       }
+    } catch (e) {
+      Renderer.roundRectPath(ctx, x, y, w, h, r)
     }
   }
 
@@ -247,17 +258,17 @@ export class Renderer {
 
     ctx.fillStyle = color
     ctx.beginPath()
-    ctx.roundRect(-length / 2, -width / 2, length, width, 4)
+    this.drawRoundRect(ctx, -length / 2, -width / 2, length, width, 4)
     ctx.fill()
 
     ctx.fillStyle = this.darkenColor(color, 30)
     ctx.beginPath()
-    ctx.roundRect(-length / 2 + 5, -width / 2 + 2, length * 0.4, width - 4, 2)
+    this.drawRoundRect(ctx, -length / 2 + 5, -width / 2 + 2, length * 0.4, width - 4, 2)
     ctx.fill()
 
     ctx.fillStyle = this.darkenColor(color, 50)
     ctx.beginPath()
-    ctx.roundRect(length / 2 - 15, -width / 2 - 1, 12, width + 2, 2)
+    this.drawRoundRect(ctx, length / 2 - 15, -width / 2 - 1, 12, width + 2, 2)
     ctx.fill()
 
     ctx.fillStyle = '#333333'
@@ -302,7 +313,7 @@ export class Renderer {
       ctx.strokeStyle = '#ff3366'
       ctx.lineWidth = 2
       ctx.beginPath()
-      ctx.roundRect(-length / 2 - 2, -width / 2 - 2, length + 4, width + 4, 6)
+      this.drawRoundRect(ctx, -length / 2 - 2, -width / 2 - 2, length + 4, width + 4, 6)
       ctx.stroke()
     }
 
